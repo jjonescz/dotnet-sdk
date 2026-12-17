@@ -1117,6 +1117,102 @@ public sealed class RunFileTests_BuildOptions : RunFileTestBase
             .And.HaveStdErrContaining(CliCommandStrings.RunCommandException);
     }
 
+    /// <summary>
+    /// When diagnostics caused by <c>PublishAot=true</c> (implicit or explicit) are reported, a hint is shown.
+    /// See <see href="https://github.com/dotnet/sdk/issues/57419"/>.
+    /// </summary>
+    [TestMethod]
+    [DataRow("csc", "", true, true)]
+    [DataRow("msbuild", "#:property Nullable=enable", false, true)]
+    [DataRow("explicit", "#:property PublishAot=true", false, true)]
+    [DataRow("disabled", "#:property PublishAot=false", false, false)]
+    public void PublishAotHint_AnalyzerWarning(string id, string directive, bool cscOnly, bool expectHint)
+    {
+        var testInstance = TestAssetsManager.CreateTestDirectory(
+            identifier: id,
+            baseDirectory: cscOnly ? OutOfTreeBaseDirectory : null);
+        var programPath = Path.Join(testInstance.Path, "Program.cs");
+
+        File.WriteAllText(programPath, $$"""
+            {{directive}}
+            M();
+            [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("test")]
+            static void M() => Console.WriteLine("ran");
+            """);
+
+        var artifactsDir = VirtualProjectBuilder.GetArtifactsPath(programPath);
+        if (Directory.Exists(artifactsDir)) Directory.Delete(artifactsDir, recursive: true);
+
+        var result = new DotnetCommand(Log, "run", "Program.cs", "-bl")
+            .WithWorkingDirectory(testInstance.Path)
+            .Execute();
+
+        result.Should().Pass()
+            .And.HaveStdOutContaining("ran");
+
+        if (cscOnly)
+        {
+            result.Should().HaveStdOutContaining(CliCommandStrings.NoBinaryLogBecauseRunningJustCsc);
+        }
+        else
+        {
+            result.Should().NotHaveStdOutContaining(CliCommandStrings.NoBinaryLogBecauseRunningJustCsc);
+        }
+
+        // warning IL3050: Using member 'M()' which has 'RequiresDynamicCodeAttribute' can break functionality when AOT compiling.
+        if (directive.Contains("PublishAot=false"))
+        {
+            result.Should().NotHaveStdOutContaining("warning IL3050");
+        }
+        else
+        {
+            result.Should().HaveStdOutContaining("warning IL3050");
+        }
+
+        if (expectHint)
+        {
+            result.Should().HaveStdOutContaining(CliCommandStrings.FileBasedAppPublishAotHint);
+        }
+        else
+        {
+            result.Should().NotHaveStdOutContaining(CliCommandStrings.FileBasedAppPublishAotHint);
+        }
+    }
+
+    /// <summary>
+    /// See <see href="https://github.com/dotnet/sdk/issues/57419"/>.
+    /// </summary>
+    [TestMethod]
+    [DataRow("implicit", "", true)]
+    [DataRow("explicit", "#:property PublishAot=true", true)]
+    public void PublishAotHint_UnsupportedTargetFramework(string id, string directive, bool expectHint)
+    {
+        var testInstance = TestAssetsManager.CreateTestDirectory(identifier: id);
+
+        File.WriteAllText(Path.Join(testInstance.Path, "Program.cs"), $"""
+            #:property TargetFramework=net472
+            {directive}
+            Console.WriteLine();
+            """);
+
+        var result = new DotnetCommand(Log, "build", "Program.cs")
+            .WithWorkingDirectory(testInstance.Path)
+            .Execute();
+
+        // error NETSDK1207: Ahead-of-time compilation is not supported for the target framework.
+        result.Should().Fail()
+            .And.HaveStdOutContaining("NETSDK1207");
+
+        if (expectHint)
+        {
+            result.Should().HaveStdOutContaining(CliCommandStrings.FileBasedAppPublishAotHint);
+        }
+        else
+        {
+            result.Should().NotHaveStdOutContaining(CliCommandStrings.FileBasedAppPublishAotHint);
+        }
+    }
+
     [TestMethod]
     public void MissingShebangWarning()
     {

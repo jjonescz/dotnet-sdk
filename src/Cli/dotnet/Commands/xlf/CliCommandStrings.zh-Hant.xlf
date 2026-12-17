@@ -372,6 +372,11 @@
         <target state="translated">未執行任何測試。</target>
         <note />
       </trans-unit>
+      <trans-unit id="FileBasedAppPublishAotHint">
+        <source>Note: Native AOT publishing is enabled ('PublishAot=true'), which might cause the diagnostics above. File-based apps enable it by default. If you don't need native AOT, disable it with the '#:property PublishAot=false' directive. For more information, see https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#native-aot-publishing</source>
+        <target state="new">Note: Native AOT publishing is enabled ('PublishAot=true'), which might cause the diagnostics above. File-based apps enable it by default. If you don't need native AOT, disable it with the '#:property PublishAot=false' directive. For more information, see https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#native-aot-publishing</target>
+        <note>{Locked="PublishAot=true"}{Locked="#:property PublishAot=false"}</note>
+      </trans-unit>
       <trans-unit id="FlakyAttempts">
         <source>{0} attempts</source>
         <target state="translated">{0} 次嘗試</target>

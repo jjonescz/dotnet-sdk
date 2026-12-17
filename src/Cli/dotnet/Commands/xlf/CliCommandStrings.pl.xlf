@@ -1547,6 +1547,11 @@ See https://aka.ms/dotnet-test/mtp for more information.</target>
         <target state="new">failed with {0} error(s)</target>
         <note />
       </trans-unit>
+      <trans-unit id="FileBasedAppPublishAotHint">
+        <source>Note: Native AOT publishing is enabled ('PublishAot=true'), which might cause the diagnostics above. File-based apps enable it by default. If you don't need native AOT, disable it with the '#:property PublishAot=false' directive. For more information, see https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#native-aot-publishing</source>
+        <target state="new">Note: Native AOT publishing is enabled ('PublishAot=true'), which might cause the diagnostics above. File-based apps enable it by default. If you don't need native AOT, disable it with the '#:property PublishAot=false' directive. For more information, see https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#native-aot-publishing</target>
+        <note>{Locked="PublishAot=true"}{Locked="#:property PublishAot=false"}</note>
+      </trans-unit>
       <trans-unit id="FlakyAttempts">
         <source>{0} attempts</source>
         <target state="new">{0} attempts</target>

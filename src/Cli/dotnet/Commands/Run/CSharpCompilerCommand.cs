@@ -76,6 +76,13 @@ internal sealed partial class CSharpCompilerCommand
     /// </summary>
     public required string? BuildResultFile { get; init; }
 
+    /// <summary>
+    /// Filled during <see cref="Execute"/>.
+    /// Whether the compiler reported diagnostics likely caused by <c>PublishAot=true</c>
+    /// (see <see cref="FileBasedAppAotDiagnosticsLogger"/>).
+    /// </summary>
+    public bool AotDiagnosticsDetected { get; private set; }
+
     /// <param name="fallbackToNormalBuild">
     /// Whether the returned error code should not cause the build to fail but instead fallback to full MSBuild.
     /// </param>
@@ -134,7 +141,12 @@ internal sealed partial class CSharpCompilerCommand
             cancellationToken);
 
         // Process the response.
-        var exitCode = ProcessBuildResponse(responseTask.GetAwaiter().GetResult(), out fallbackToNormalBuild);
+        var exitCode = ProcessBuildResponse(responseTask.GetAwaiter().GetResult(), out fallbackToNormalBuild, out string? compilerOutput);
+
+        if (!fallbackToNormalBuild && compilerOutput != null)
+        {
+            AotDiagnosticsDetected = FileBasedAppAotDiagnosticsLogger.ContainsAotRelatedDiagnostics(compilerOutput);
+        }
 
         // Copy from obj to bin only if the build succeeded.
         cancellationToken.ThrowIfCancellationRequested();
@@ -168,8 +180,10 @@ internal sealed partial class CSharpCompilerCommand
                 ?? throw new InvalidOperationException("Could not find compiler commit hash in the assembly attributes.");
         }
 
-        static int ProcessBuildResponse(BuildResponse response, out bool fallbackToNormalBuild)
+        static int ProcessBuildResponse(BuildResponse response, out bool fallbackToNormalBuild, out string? compilerOutput)
         {
+            compilerOutput = null;
+
             switch (response)
             {
                 case CompletedBuildResponse completed:
@@ -186,6 +200,7 @@ internal sealed partial class CSharpCompilerCommand
                     }
 
                     Reporter.Output.Write(completed.Output);
+                    compilerOutput = completed.Output;
                     fallbackToNormalBuild = false;
                     return completed.ReturnCode;
 

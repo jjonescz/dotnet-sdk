@@ -1580,6 +1580,10 @@ Tool '{1}' (version '{2}') was successfully installed. Entry is added to the man
     <value>Warning: Binary log option was specified but MSBuild will be skipped because running just csc is enough. Specify '--no-cache' to force full build.</value>
     <comment>{Locked="--no-cache"}{Locked="MSBuild"}{Locked="csc"}</comment>
   </data>
+  <data name="FileBasedAppPublishAotHint" xml:space="preserve">
+    <value>Note: Native AOT publishing is enabled ('PublishAot=true'), which might cause the diagnostics above. File-based apps enable it by default. If you don't need native AOT, disable it with the '#:property PublishAot=false' directive. For more information, see https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#native-aot-publishing</value>
+    <comment>{Locked="PublishAot=true"}{Locked="#:property PublishAot=false"}</comment>
+  </data>
   <data name="PublishAppDescription" xml:space="preserve">
     <value>Publisher for the .NET Platform</value>
   </data>

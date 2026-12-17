@@ -123,6 +123,8 @@ internal sealed class VirtualProjectBuildingCommand : CommandBase
             ? new SimpleErrorLogger()
             : CommonRunHelpers.GetConsoleLogger(MSBuildArgs.CloneWithExplicitArgs([$"--verbosity:{verbosity}", .. MSBuildArgs.OtherMSBuildArgs]), Services);
         var binaryLogger = GetBinaryLogger(MSBuildArgs.OtherMSBuildArgs);
+        var aotDiagnosticsLogger = consoleLogger is null ? null : new FileBasedAppAotDiagnosticsLogger();
+        bool showPublishAotHint = false;
 
         FileBasedAppCacheInfo? cache = null;
 
@@ -171,15 +173,15 @@ internal sealed class VirtualProjectBuildingCommand : CommandBase
                 MarkBuildStart();
 
                 // Execute CSC.
-                int result = new CSharpCompilerCommand
+                var compilerCommand = new CSharpCompilerCommand
                 {
                     EntryPointFileFullPath = Builder.EntryPointFileFullPath,
                     ArtifactsPath = Builder.ArtifactsPath,
                     CanReuseAuxiliaryFiles = cache.DetermineFinalCanReuseAuxiliaryFiles(),
                     CscArguments = cache.PreviousEntry?.CscArguments ?? [],
                     BuildResultFile = cache.PreviousEntry?.BuildResultFile,
-                }
-                .Execute(cancellationToken, out bool fallbackToNormalBuild);
+                };
+                int result = compilerCommand.Execute(cancellationToken, out bool fallbackToNormalBuild);
 
                 if (!fallbackToNormalBuild)
                 {
@@ -192,6 +194,11 @@ internal sealed class VirtualProjectBuildingCommand : CommandBase
                     if (binaryLogger is not null)
                     {
                         Reporter.Output.WriteLine(CliCommandStrings.NoBinaryLogBecauseRunningJustCsc.Yellow());
+                    }
+
+                    if (compilerCommand.AotDiagnosticsDetected && IsPublishAotEnabled(projectInstance: null, Directives))
+                    {
+                        Reporter.Output.WriteLine(CliCommandStrings.FileBasedAppPublishAotHint.Yellow());
                     }
 
                     return result;
@@ -233,7 +240,8 @@ internal sealed class VirtualProjectBuildingCommand : CommandBase
             // Set up MSBuild.
             ReadOnlySpan<ILogger> binaryLoggers = binaryLogger is null ? [] : [binaryLogger.Value];
             ReadOnlySpan<ILogger> consoleLoggers = consoleLogger is null ? [] : [consoleLogger];
-            IEnumerable<ILogger> loggers = [.. binaryLoggers, .. consoleLoggers];
+            ReadOnlySpan<ILogger> aotDiagnosticsLoggers = aotDiagnosticsLogger is null ? [] : [aotDiagnosticsLogger];
+            IEnumerable<ILogger> loggers = [.. binaryLoggers, .. consoleLoggers, .. aotDiagnosticsLoggers];
             (bool multiThreaded, int maxNodeCount) = GetBuildConcurrency();
             var projectCollection = new ProjectCollection(
                 globalProperties: MSBuildArgs.GlobalProperties,
@@ -335,6 +343,10 @@ internal sealed class VirtualProjectBuildingCommand : CommandBase
                 buildOrRestoreResult = buildResult;
             }
 
+            showPublishAotHint = aotDiagnosticsLogger?.Detected == true &&
+                projectInstance is not null &&
+                IsPublishAotEnabled(projectInstance, EvaluatedDirectives);
+
             // Print build information.
             if (msbuildGet)
             {
@@ -363,6 +375,12 @@ internal sealed class VirtualProjectBuildingCommand : CommandBase
             environmentScope?.Dispose();
             if (binaryLogger?.IsValueCreated == true) binaryLogger.Value.ReallyShutdown();
             consoleLogger?.Shutdown();
+
+            // Printed after the loggers are shut down so the hint appears after the build summary.
+            if (showPublishAotHint)
+            {
+                (minimizeStdOut ? Reporter.Error : Reporter.Output).WriteLine(CliCommandStrings.FileBasedAppPublishAotHint.Yellow());
+            }
         }
 
         static IDictionary<string, string> GetAdditionalRestoreGlobalProperties(ReadOnlyDictionary<string, string>? restoreProperties)
@@ -698,6 +716,47 @@ internal sealed class VirtualProjectBuildingCommand : CommandBase
                 stream.Write(Encoding.UTF8.GetBytes(Environment.NewLine));
             }
         }
+    }
+
+    /// <summary>
+    /// Determines whether <c>PublishAot=true</c> is in effect,
+    /// whether it comes from the file-based app default (see <see cref="VirtualProjectBuilder.GetDefaultProperties"/>) or is set explicitly.
+    /// </summary>
+    /// <param name="projectInstance">
+    /// If specified, the evaluated <c>PublishAot</c> property is used.
+    /// Otherwise (when MSBuild evaluation is skipped), it is inferred from global properties, directives, and the default.
+    /// </param>
+    private bool IsPublishAotEnabled(ProjectInstance? projectInstance, ImmutableArray<CSharpDirective> directives)
+    {
+        const string publishAot = "PublishAot";
+
+        if (projectInstance is not null)
+        {
+            return IsTrue(projectInstance.GetPropertyValue(publishAot));
+        }
+
+        if (MSBuildArgs.GlobalProperties is { } globalProperties)
+        {
+            foreach (var (key, value) in globalProperties)
+            {
+                if (key.Equals(publishAot, StringComparison.OrdinalIgnoreCase))
+                {
+                    return IsTrue(value);
+                }
+            }
+        }
+
+        if (!directives.IsDefault &&
+            directives.LastOrDefault(static d => d is CSharpDirective.Property { Name: var name } && name.Equals(publishAot, StringComparison.OrdinalIgnoreCase))
+            is CSharpDirective.Property property)
+        {
+            return IsTrue(property.Value);
+        }
+
+        // File-based apps have PublishAot=true by default.
+        return true;
+
+        static bool IsTrue(string? value) => string.Equals(value, bool.TrueString, StringComparison.OrdinalIgnoreCase);
     }
 
 #endif
