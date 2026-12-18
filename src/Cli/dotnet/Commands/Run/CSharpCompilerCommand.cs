@@ -4,6 +4,7 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
@@ -266,7 +267,7 @@ internal sealed partial class CSharpCompilerCommand
         string editorconfig = Path.Join(objDir, $"{FileName}.GeneratedMSBuildEditorConfig.editorconfig");
         if (ShouldEmit(editorconfig))
         {
-            File.WriteAllText(editorconfig, GetGeneratedMSBuildEditorConfigContent());
+            File.WriteAllText(editorconfig, GetGeneratedMSBuildEditorConfigContent(objDir));
         }
 
         var launchArtifacts = FileBasedAppRunPlan.GetCscBuiltProgramLaunchArtifacts(EntryPointFileFullPath, ArtifactsPath);
@@ -330,6 +331,116 @@ internal sealed partial class CSharpCompilerCommand
         {
             return arg.ContainsAny(s_additionalShouldSurroundWithQuotes);
         });
+    }
+
+    internal static string FormatEditorConfigPathProperty(string objDir, string propertyName, string fullPath)
+    {
+        if (TryGetConfigRelativePath(objDir, fullPath, out string? relativePath))
+        {
+            return $"config_relative_path.build_property.{propertyName} = {relativePath}";
+        }
+
+        return $"build_property.{propertyName} = {fullPath}";
+    }
+
+    private static bool TryGetConfigRelativePath(string configDirectory, string path, [NotNullWhen(true)] out string? relativePath)
+    {
+        relativePath = null;
+
+        if (!Path.IsPathFullyQualified(path))
+        {
+            return false;
+        }
+
+        bool hasTrailingSeparator = path[^1] is '\\' or '/';
+        string fullConfigDirectory = Path.GetFullPath(configDirectory);
+        string fullTargetPath = Path.GetFullPath(path);
+
+        string? configRoot = Path.GetPathRoot(fullConfigDirectory);
+        string? targetRoot = Path.GetPathRoot(fullTargetPath);
+        if (string.IsNullOrEmpty(configRoot) || string.IsNullOrEmpty(targetRoot) || !RootsEqual(configRoot, targetRoot))
+        {
+            return false;
+        }
+
+        string[] configSegments = SplitSegments(fullConfigDirectory, configRoot.Length);
+        string[] targetSegments = SplitSegments(fullTargetPath, targetRoot.Length);
+
+        int commonCount = 0;
+        int maxCommon = Math.Min(configSegments.Length, targetSegments.Length);
+        while (commonCount < maxCommon && string.Equals(configSegments[commonCount], targetSegments[commonCount], StringComparison.Ordinal))
+        {
+            commonCount++;
+        }
+
+        int upCount = configSegments.Length - commonCount;
+        int downCount = targetSegments.Length - commonCount;
+
+        if (upCount == 0 && downCount == 0)
+        {
+            relativePath = hasTrailingSeparator ? "./" : ".";
+            return true;
+        }
+
+        var builder = new StringBuilder();
+        for (int i = 0; i < upCount; i++)
+        {
+            if (builder.Length > 0)
+            {
+                builder.Append('/');
+            }
+            builder.Append("..");
+        }
+
+        for (int i = commonCount; i < targetSegments.Length; i++)
+        {
+            if (builder.Length > 0)
+            {
+                builder.Append('/');
+            }
+            builder.Append(targetSegments[i]);
+        }
+
+        if (hasTrailingSeparator)
+        {
+            builder.Append('/');
+        }
+
+        relativePath = builder.ToString();
+        return true;
+
+        static bool RootsEqual(string root1, string root2)
+        {
+            ReadOnlySpan<char> normalized1 = PathUtility.GetPathWithForwardSlashes(root1).AsSpan().TrimEnd('/');
+            ReadOnlySpan<char> normalized2 = PathUtility.GetPathWithForwardSlashes(root2).AsSpan().TrimEnd('/');
+
+            if (OperatingSystem.IsWindows())
+            {
+                if (normalized1.Length == 2 && normalized1[1] == ':' &&
+                    normalized2.Length == 2 && normalized2[1] == ':')
+                {
+                    return char.ToUpperInvariant(normalized1[0]) == char.ToUpperInvariant(normalized2[0]);
+                }
+
+                if (normalized1.Length == 6 && normalized1.StartsWith("//?/", StringComparison.Ordinal) && normalized1[5] == ':' &&
+                    normalized2.Length == 6 && normalized2.StartsWith("//?/", StringComparison.Ordinal) && normalized2[5] == ':')
+                {
+                    return char.ToUpperInvariant(normalized1[4]) == char.ToUpperInvariant(normalized2[4]);
+                }
+            }
+
+            return normalized1.SequenceEqual(normalized2);
+        }
+
+        static string[] SplitSegments(string fullPath, int rootLength)
+        {
+            if (fullPath.Length <= rootLength)
+            {
+                return [];
+            }
+
+            return fullPath[rootLength..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        }
     }
 
     public static bool IsPathOption(string arg, out int colonIndex)

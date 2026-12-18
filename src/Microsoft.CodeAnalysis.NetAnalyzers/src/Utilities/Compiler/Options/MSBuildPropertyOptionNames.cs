@@ -9,6 +9,9 @@ using System.Linq;
 
 namespace Analyzer.Utilities
 {
+    [AttributeUsage(AttributeTargets.Field)]
+    internal sealed class ConfigRelativePathAttribute : Attribute;
+
     /// <summary>
     /// MSBuild property names that are required to be threaded as analyzer config options.
     /// </summary>
@@ -24,6 +27,7 @@ namespace Analyzer.Utilities
         public const string InvariantGlobalization = nameof(InvariantGlobalization);
         public const string PlatformNeutralAssembly = nameof(PlatformNeutralAssembly);
         public const string EnforceExtendedAnalyzerRules = nameof(EnforceExtendedAnalyzerRules);
+        [ConfigRelativePath]
         public const string EntryPointFilePath = nameof(EntryPointFilePath);
     }
 

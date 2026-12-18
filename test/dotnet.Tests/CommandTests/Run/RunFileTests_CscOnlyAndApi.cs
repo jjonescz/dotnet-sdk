@@ -2959,10 +2959,16 @@ public sealed class RunFileTests_CscOnlyAndApi : RunFileTestBase
             """);
 
         // Generate file content templates.
+        var resolvedEntryPointPath = TestPathUtility.ResolveTempPrefixLink(entryPointPath);
         var baseDirectory = TestPathUtility.ResolveTempPrefixLink(Path.GetDirectoryName(entryPointPath)!);
+        var objDirForEditorConfig = TestPathUtility.ResolveTempPrefixLink(Path.Join(artifactsDir, "obj", "debug"));
         var replacements = new List<(string, string)>
         {
-            (TestPathUtility.ResolveTempPrefixLink(entryPointPath), nameof(CSharpCompilerCommand.EntryPointFileFullPath)),
+            (CSharpCompilerCommand.FormatEditorConfigPathProperty(objDirForEditorConfig, "EntryPointFilePath", resolvedEntryPointPath),
+                $"{nameof(CSharpCompilerCommand.FormatEditorConfigPathProperty)}(objDir, \"EntryPointFilePath\", {nameof(CSharpCompilerCommand.EntryPointFileFullPath)})"),
+            (CSharpCompilerCommand.FormatEditorConfigPathProperty(objDirForEditorConfig, "ProjectDir", baseDirectory + Path.DirectorySeparatorChar),
+                $"{nameof(CSharpCompilerCommand.FormatEditorConfigPathProperty)}(objDir, \"ProjectDir\", {nameof(CSharpCompilerCommand.BaseDirectoryWithTrailingSeparator)})"),
+            (resolvedEntryPointPath, nameof(CSharpCompilerCommand.EntryPointFileFullPath)),
             (baseDirectory + Path.DirectorySeparatorChar, nameof(CSharpCompilerCommand.BaseDirectoryWithTrailingSeparator)),
             (baseDirectory, nameof(CSharpCompilerCommand.BaseDirectory)),
             (programName, nameof(CSharpCompilerCommand.FileNameWithoutExtension)),
@@ -3008,9 +3014,11 @@ public sealed class RunFileTests_CscOnlyAndApi : RunFileTestBase
                 interpolationPrefix = "";
             }
 
+            string methodParameters = generatedMethodName == "GeneratedMSBuildEditorConfig" ? "string objDir" : "";
+
             code.AppendLine($$""""
 
-                    private string Get{{generatedMethodName}}Content()
+                    private string Get{{generatedMethodName}}Content({{methodParameters}})
                     {
                         return {{interpolationPrefix}}"""
                 {{interpolatedString}}
@@ -3217,5 +3225,33 @@ public sealed class RunFileTests_CscOnlyAndApi : RunFileTestBase
             }
         }
         hasErrors.Should().BeFalse("some file contents do not match, see the test output for details");
+    }
+
+    [TestMethod]
+    public void FormatEditorConfigPathProperty()
+    {
+        var tempRoot = TestAssetsManager.CreateTestDirectory().Path;
+        var appDir = Path.Join(tempRoot, "app");
+        var objDir = Path.Join(tempRoot, "artifacts", "obj", "debug");
+        var entryPoint = Path.Join(appDir, "Program.cs");
+        var projectDir = appDir + Path.DirectorySeparatorChar;
+
+        CSharpCompilerCommand.FormatEditorConfigPathProperty(objDir, "EntryPointFilePath", entryPoint)
+            .Should().Be("config_relative_path.build_property.EntryPointFilePath = ../../../app/Program.cs");
+        CSharpCompilerCommand.FormatEditorConfigPathProperty(objDir, "ProjectDir", projectDir)
+            .Should().Be("config_relative_path.build_property.ProjectDir = ../../../app/");
+
+        if (OperatingSystem.IsWindows())
+        {
+            var lowerDriveObjDir = char.ToLowerInvariant(objDir[0]) + objDir[1..];
+            var upperDriveEntryPoint = char.ToUpperInvariant(entryPoint[0]) + entryPoint[1..];
+            CSharpCompilerCommand.FormatEditorConfigPathProperty(lowerDriveObjDir, "EntryPointFilePath", upperDriveEntryPoint)
+                .Should().Be("config_relative_path.build_property.EntryPointFilePath = ../../../app/Program.cs");
+
+            var otherDrive = char.ToUpperInvariant(objDir[0]) == 'Z' ? 'Y' : 'Z';
+            var crossDriveEntryPoint = $@"{otherDrive}:\app\Program.cs";
+            CSharpCompilerCommand.FormatEditorConfigPathProperty(objDir, "EntryPointFilePath", crossDriveEntryPoint)
+                .Should().Be($"build_property.EntryPointFilePath = {crossDriveEntryPoint}");
+        }
     }
 }

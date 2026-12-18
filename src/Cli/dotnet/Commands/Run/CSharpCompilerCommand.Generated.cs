@@ -145,7 +145,7 @@ using System.Reflection;
 """;
     }
 
-    private string GetGeneratedMSBuildEditorConfigContent()
+    private string GetGeneratedMSBuildEditorConfigContent(string objDir)
     {
         return $"""
 is_global = true
@@ -164,10 +164,10 @@ build_property.ProjectTypeGuids =
 build_property.InvariantGlobalization = 
 build_property.PlatformNeutralAssembly = 
 build_property.EnforceExtendedAnalyzerRules = 
-build_property.EntryPointFilePath = {EntryPointFileFullPath}
+{FormatEditorConfigPathProperty(objDir, "EntryPointFilePath", EntryPointFileFullPath)}
 build_property._SupportedPlatformList = Linux,macOS,Windows
 build_property.RootNamespace = {FileNameWithoutExtension}
-build_property.ProjectDir = {BaseDirectoryWithTrailingSeparator}
+{FormatEditorConfigPathProperty(objDir, "ProjectDir", BaseDirectoryWithTrailingSeparator)}
 build_property.EnableComHosting = 
 build_property.EnableGeneratedComInterfaceComImportInterop = false
 build_property.EffectiveAnalysisLevelStyle = {TargetFrameworkVersion}

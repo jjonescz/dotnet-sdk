@@ -344,6 +344,73 @@ namespace Microsoft.NET.Build.Tests
             GetAnalyzersForTargetFramework("net472").Should().BeEmpty();
         }
 
+        [TestMethod]
+        [DataRow(false, null)]
+        [DataRow(true, null)]
+        [DataRow(true, false)]
+        public void It_generates_relative_paths_in_analyzer_config_by_default(bool razor, bool? useRelativePaths)
+        {
+            var testProject = new TestProject
+            {
+                Name = "AnalyzerConfigPaths",
+                ProjectSdk = razor ? "Microsoft.NET.Sdk.Razor" : "Microsoft.NET.Sdk",
+                TargetFrameworks = ToolsetInfo.CurrentTargetFramework,
+                IsExe = false,
+            };
+
+            if (useRelativePaths.HasValue)
+            {
+                testProject.AdditionalProperties["GenerateMSBuildEditorConfigFileUseRelativePaths"] = useRelativePaths.Value.ToString();
+            }
+
+            if (razor)
+            {
+                testProject.ProjectChanges.Add(project =>
+                {
+                    var ns = project.Root.Name.Namespace;
+                    project.Root.Add(new XElement(ns + "ItemGroup",
+                        new XElement(ns + "FrameworkReference", new XAttribute("Include", "Microsoft.AspNetCore.App"))));
+                });
+                testProject.SourceFiles["Components/Counter.razor"] = "<h1>Counter</h1>";
+                testProject.SourceFiles["Class1.cs"] = """
+                    public class Class1
+                    {
+                        public System.Type CounterType => typeof(AnalyzerConfigPaths.Components.Counter);
+                    }
+                    """;
+            }
+
+            var testAsset = TestAssetsManager.CreateTestProject(testProject, identifier: $"{razor}_{useRelativePaths}");
+
+            new BuildCommand(testAsset)
+                .Execute()
+                .Should().Pass();
+
+            var projectRoot = Path.Combine(testAsset.Path, testProject.Name);
+            var generatedConfigPath = Path.Combine(projectRoot, "obj", "Debug", ToolsetInfo.CurrentTargetFramework, $"{testProject.Name}.GeneratedMSBuildEditorConfig.editorconfig");
+            File.Exists(generatedConfigPath).Should().BeTrue();
+            var configContent = File.ReadAllText(generatedConfigPath);
+
+            if (useRelativePaths != false)
+            {
+                configContent.Should().NotContainEquivalentOf(projectRoot);
+                configContent.Should().NotContainEquivalentOf(projectRoot.Replace('\\', '/'));
+                configContent.Should().Contain("config_relative_path.build_property.ProjectDir = ../../../");
+
+                if (razor)
+                {
+                    configContent.Should().Contain("config_relative_path.build_property.MSBuildProjectDirectory = ../../..");
+                    configContent.Should().Contain("[../../../Components/Counter.razor]");
+                }
+            }
+            else
+            {
+                configContent.Should().Contain($"build_property.ProjectDir = {projectRoot}{Path.DirectorySeparatorChar}");
+                configContent.Should().Contain($"build_property.MSBuildProjectDirectory = {projectRoot}");
+                configContent.Should().Contain($"[{projectRoot.Replace('\\', '/')}/Components/Counter.razor]");
+            }
+        }
+
         static readonly List<string> nugetRoots = new()
             {
                 SdkTestContext.Current.NuGetCachePath,

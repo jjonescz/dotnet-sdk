@@ -138,7 +138,7 @@ Copyright (c) .NET Foundation. All rights reserved.
   <ItemGroup Condition="'$(Language)' == 'C#' Or '$(Language)' == 'VB'">
     <!-- Used for analyzer to match namespace to folder structure -->
     <CompilerVisibleProperty Include="RootNamespace" />
-    <CompilerVisibleProperty Include="ProjectDir" />
+    <CompilerVisibleProperty Include="ProjectDir" ConfigRelativePath="true" />
     <!--
       Used by the analyzers in the Microsoft.Interop.ComInterfaceGenerator to detect combinations
       of built-in and source generated COM interop

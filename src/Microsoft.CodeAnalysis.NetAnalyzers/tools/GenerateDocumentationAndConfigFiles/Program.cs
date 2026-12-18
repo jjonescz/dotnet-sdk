@@ -1568,26 +1568,28 @@ namespace GenerateDocumentationAndConfigFiles
 
                 static void AddMSBuildContentForPropertyOptions(StringBuilder builder)
                 {
-                    var compilerVisibleProperties = new List<string>();
+                    var compilerVisibleProperties = new List<(string Name, bool ConfigRelativePath)>();
                     foreach (var field in typeof(MSBuildPropertyOptionNames).GetFields())
                     {
-                        compilerVisibleProperties.Add(field.Name);
+                        var configRelativePath = Attribute.IsDefined(field, typeof(ConfigRelativePathAttribute));
+                        compilerVisibleProperties.Add((field.Name, configRelativePath));
                     }
 
                     // Add ItemGroup for MSBuild property names that are required to be threaded as analyzer config options.
                     AddItemGroupForCompilerVisibleProperties(compilerVisibleProperties, builder);
                 }
 
-                static void AddItemGroupForCompilerVisibleProperties(List<string> compilerVisibleProperties, StringBuilder builder)
+                static void AddItemGroupForCompilerVisibleProperties(List<(string Name, bool ConfigRelativePath)> compilerVisibleProperties, StringBuilder builder)
                 {
                     builder.AppendLine($"""
 
                           <!-- MSBuild properties to thread to the analyzers as options -->
                           <ItemGroup>
                         """);
-                    foreach (var compilerVisibleProperty in compilerVisibleProperties)
+                    foreach (var (compilerVisibleProperty, configRelativePath) in compilerVisibleProperties)
                     {
-                        builder.AppendLine($@"    <CompilerVisibleProperty Include=""{compilerVisibleProperty}"" />");
+                        var metadata = configRelativePath ? @" ConfigRelativePath=""true""" : string.Empty;
+                        builder.AppendLine($@"    <CompilerVisibleProperty Include=""{compilerVisibleProperty}""{metadata} />");
                     }
 
                     builder.AppendLine($@"  </ItemGroup>");
@@ -1606,7 +1608,7 @@ namespace GenerateDocumentationAndConfigFiles
                           <PropertyGroup>
 
                         """);
-                    var compilerVisibleProperties = new List<string>();
+                    var compilerVisibleProperties = new List<(string Name, bool ConfigRelativePath)>();
                     foreach (var field in typeof(MSBuildItemOptionNames).GetFields())
                     {
                         // Item option name: "SupportedPlatform"
@@ -1614,7 +1616,7 @@ namespace GenerateDocumentationAndConfigFiles
 
                         var itemOptionName = field.Name;
                         var propertyName = MSBuildItemOptionNamesHelpers.GetPropertyNameForItemOptionName(itemOptionName);
-                        compilerVisibleProperties.Add(propertyName);
+                        compilerVisibleProperties.Add((propertyName, false));
                         builder.AppendLine($@"    <{propertyName}>@({itemOptionName}, '{MSBuildItemOptionNamesHelpers.ValuesSeparator}')</{propertyName}>");
                     }
 
